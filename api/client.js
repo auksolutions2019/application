@@ -21,7 +21,7 @@ export class AppError extends Error {
 }
 
 // RPCs that accept a client_ref, so a double tap or retry is never saved twice.
-const WITH_REF = new Set(['create_lot', 'delete_laptop', 'delete_lot', 'add_lot_expense', 'add_repair', 'sell_laptop', 'complete_booking', 'sell_laptops_bulk',
+const WITH_REF = new Set(['create_lot', 'add_to_lot', 'delete_laptop', 'delete_lot', 'add_lot_expense', 'add_repair', 'sell_laptop', 'complete_booking', 'sell_laptops_bulk',
   'add_sale_payment', 'receive_customer_payment', 'book_laptop', 'cancel_booking', 'settle_held_advance', 'return_sale',
   'undo_sale', 'pay_supplier', 'pay_debt', 'add_shop_expense', 'give_for_service', 'receive_from_service', 'pay_service_partner']);
 
@@ -48,7 +48,7 @@ export async function read(fn, args = {}) {
 // Save: blocked when offline, so nothing is half-saved or double-sold.
 export async function write(fn, args = {}) {
   if (!navigator.onLine) throw offlineError();
-  const body = WITH_REF.has(fn) ? { ...args, p_client_ref: uuid() } : args;
+  const body = WITH_REF.has(fn) ? { p_client_ref: uuid(), ...args } : args;
   const { data, error } = await client().rpc(fn, body);
   if (error) throw mapError(error);
   return data;

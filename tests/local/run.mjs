@@ -533,6 +533,33 @@ const p1 = pnl.find(x => x.prefix === `01-01-${MM}-${YY}`);
 ok(p1 && p1.status === 'Part sold' && p1.qty === 20, 'Lot P&L shows lot 1 as Part sold', JSON.stringify(p1));
 
 // ---------- backup and restore (run last: restore replaces everything) ----------
+console.log('\nAdd laptops to a lot later');
+const addSup = await rpc(U.admin, 'add_supplier', { p_name: 'Add Later Traders' });
+const addL = await rpc(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 1, p_bought_on: today,
+  p_lines: [{ brand: 'Dell', processor: 'i5', qty: 2, cost: 20000 }] });
+const addOne = [{ brand: 'Lenovo', processor: 'i5', gen: 8, qty: 1, cost: 9000 }];
+ok(await rpcErr(U.staff, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: addOne }), 'staff cannot add laptops to a lot');
+const addRef = '20000000-0000-0000-0000-0000000000ad';
+const addR = await rpc(U.coadmin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: addOne, p_client_ref: addRef });
+eq(addR.codes.join(), `${addL.prefix}-003`, 'the added laptop gets the next sticker number');
+await rpc(U.coadmin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: addOne, p_client_ref: addRef });
+const addSnap = async () => (await rpc(U.admin, 'get_snapshot')).lots.find(x => x.id === addL.lot_id);
+const addS1 = await addSnap();
+ok(addS1.qty === 3 && addS1.lines.length === 2 && +addS1.cost === 29000, 'a repeated save adds once; lot shows 3 laptops and ₹29,000', JSON.stringify(addS1));
+eq((await one(`select min(cost) m from public.laptop_costs c join public.laptops l on l.id = c.laptop_id where l.lot_id = $1 and l.piece_no <= 2`, [addL.lot_id])).m, '10000.00', 'the first laptops keep their cost');
+await rpc(U.admin, 'delete_laptop', { p_laptop_id: (await lap(addR.codes[0])).id });
+const addR2 = await rpc(U.admin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: [{ is_mixed: true, qty: 2 }] });
+eq(addR2.codes.join(), `${addL.prefix}-004,${addL.prefix}-005`, 'a deleted laptop\'s sticker number is not used again');
+ok((await rpc(U.admin, 'activity_page', {})).some(a => a.message === `Added 2 laptops to lot ${addL.prefix}`), 'Activity says the laptops were added');
+ok(/at least one laptop/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: [] }))?.message || ''), 'adding nothing is refused');
+ok(/up to 500/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: [{ is_mixed: true, qty: 497 }] }))?.message || ''), 'a lot still holds at most 500 laptops');
+const addX = await one(`select id from public.lots where kind = 'exchange' limit 1`);
+ok(/added from a sale/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addX.id, p_lines: addOne }))?.message || ''), 'nothing is added to the exchange lot by hand');
+await rpc(U.admin, 'delete_lot', { p_lot_id: addL.lot_id, p_confirm: addL.prefix });
+ok(/was deleted/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addL.lot_id, p_lines: addOne }))?.message || ''), 'nothing is added to a deleted lot');
+for (const [f, a] of [['public.add_to_lot', 'uuid, jsonb, uuid'], ['private.add_lot_lines', 'uuid, jsonb, date']])
+  ok(!(await one(`select has_function_privilege('anon', '${f}(${a})', 'execute') h`)).h, `the public key cannot run ${f}`);
+
 console.log('\nDelete, Recently deleted and Restore');
 const delDsup = await rpc(U.admin, 'add_supplier', { p_name: 'Delete Test Traders' });
 const delDlot = await rpc(U.admin, 'create_lot', { p_supplier_id: delDsup.id, p_lot_no: 1, p_bought_on: today,

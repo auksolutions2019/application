@@ -189,6 +189,41 @@ const on = await page.evaluate(() => ['brand', 'processor', 'gen', 'ram_gb', 'st
 ok(qn && on.join('|') === 'Dell|i5|8th|8 GB|256' && await page.$eval('#lc_model', e => e.value) === 'Latitude 5490', 'quick add fills in the specs and model', on.join('|'));
 await page.evaluate(() => A.closeModal());
 
+console.log('Unfinished lot is kept');
+await page.evaluate(() => A.addLot()); await wait(400);
+ok(await page.$eval('#lc_model', e => e.value) === 'Latitude 5490', 'closing the screen keeps what was picked');
+await page.$eval('#lc_add', b => b.click()); await wait(300);
+await page.reload({ waitUntil: 'networkidle0' }); await wait(1500);
+await go('stock'); await page.evaluate(() => { A.stockTab('lots'); A.addLot(); }); await wait(500);
+ok(await page.$$eval('.grp', g => g.length) === 1, 'the list is back after the app is closed and opened');
+await shot('06c-draft-back');
+await page.evaluate(() => A.lotLater()); await wait(300);
+await page.evaluate(() => A.addLot()); await wait(400);
+ok(await page.$$eval('.grp', g => g.length) === 1, '"Save and finish later" keeps the list');
+await page.evaluate(() => { A.lotClear(); }); await wait(300); await page.click('#dlgok'); await wait(400);
+ok(await page.$$eval('.grp', g => g.length) === 0, '"Clear all" empties it');
+await page.evaluate(() => A.closeModal());
+
+console.log('Add and delete laptops in a lot, sticker names');
+const lotA = demo.l1.lot_id, nA = async () => +(await q1(`select count(*) n from public.laptops where lot_id = $1 and deleted_at is null`, [lotA])).n;
+const n0 = await nA();
+await page.evaluate(id => A.addToLot(id), lotA); await wait(400);
+ok(!(await page.$('#bsup')) && /Add laptops to lot/.test(await sheetText()), 'add to a lot: no supplier or lot number asked');
+await chip('lcr_brand', 'Lenovo'); await chip('lcr_processor', 'i5');
+await page.$eval('#lc_add', b => b.click()); await wait(300);
+await shot('06d-add-to-lot');
+await page.click('#lotcreate'); await wait(1500);
+await page.evaluate(() => { window.print = () => {}; document.getElementById('dlgok').click(); }); await wait(1000);
+ok(await nA() === n0 + 1, 'one laptop added to the lot');
+ok(await page.$eval('#printArea .stk .n', e => e.textContent) === 'FCL-Lenovo', 'sticker name is FCL-Lenovo');
+const added = (await q1(`select code from public.laptops where lot_id = $1 order by piece_no desc limit 1`, [lotA])).code;
+ok(await page.$eval('#printArea .stk .c', e => e.textContent) === added, 'the sticker is for the added laptop only');
+await shot('06e-lot-detail');
+await page.click(`button[aria-label="Delete ${added}"]`); await wait(600);
+await page.click('#dlgok'); await wait(1200);
+ok(await nA() === n0 && !(await main()).includes(added.slice(-3) + '\nLenovo i5'), 'deleted from the lot list');
+ok(await page.evaluate(() => Object.keys(localStorage).every(k => !k.startsWith('fcl_lot_draft'))), 'nothing unfinished is left behind after saving');
+
 console.log('Scan from gallery');
 const tmpDir = join(here, 'screenshots', 'tmp'); mkdirSync(tmpDir, { recursive: true });
 // A photo like one a customer sends on WhatsApp: a QR (made with the app's own QR maker) on a beige background

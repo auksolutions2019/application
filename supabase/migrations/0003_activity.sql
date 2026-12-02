@@ -38,31 +38,6 @@ create or replace function private.lap_code(p_id uuid) returns text
 language sql stable set search_path = '' as $$ select code from public.laptops where id = p_id $$;
 
 -- ---------- laptops ----------
-create or replace function private.log_laptops_ins() returns trigger
-language plpgsql security definer set search_path = '' as $$
-declare r record;
-begin
-  for r in
-    select n.lot_id, count(*) c, min(n.code) first_code,
-           max(coalesce(nullif(n.model, ''), nullif(n.shorthand, ''))) model, max(n.notes) note,
-           lo.prefix, s.code sup_code
-    from new_rows n join public.lots lo on lo.id = n.lot_id join public.suppliers s on s.id = lo.supplier_id
-    group by n.lot_id, lo.prefix, s.code
-  loop
-    if r.sup_code = '00' then
-      perform private.log('exchange_in', 'laptop', r.first_code,
-        format('Took %s in exchange (%s), new code %s', coalesce(nullif(r.model, ''), 'a laptop'), r.note, r.first_code));
-    else
-      perform private.log('lot_created', 'lot', r.prefix,
-        format('Created lot %s with %s laptop%s', r.prefix, r.c, case when r.c = 1 then '' else 's' end));
-    end if;
-  end loop;
-  return null;
-end $$;
-drop trigger if exists log_ins on public.laptops;
-create trigger log_ins after insert on public.laptops referencing new table as new_rows
-  for each statement execute function private.log_laptops_ins();
-
 create or replace function private.log_laptops_upd() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin

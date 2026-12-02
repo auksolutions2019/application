@@ -3,7 +3,7 @@
 //   CSV (.zip): one CSV per table, for any other software
 //   SQL (.sql): INSERT statements that load into a fresh project after setup_all.sql (or parts 1–3)
 // The zip itself is made by the bundled SheetJS library (XLSX.CFB). No network, no CDN.
-export const APP_VERSION = 'fcl-v10';
+export const APP_VERSION = 'fcl-v11';
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 const CHUNK = 400;

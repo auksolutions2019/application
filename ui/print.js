@@ -3,12 +3,16 @@
 import { $, esc, rs, addMonths, todayIN } from './dom.js';
 import { toast } from './feedback.js';
 import { lapName } from './specs.js';
+import { cachedLaptop } from '../api/store.js';
 import { rupeesInWords } from './words.js';
+
+// "FCL-Lenovo"; just "FCL" while the brand is not known (mixed lots)
+export const stickerName = l => ['FCL', l?.brand === 'Other' ? l.brand_other : l?.brand].filter(Boolean).join('-');
 
 export function printStickers(codes) {
   if (typeof QRCode === 'undefined') return toast('The QR maker did not load. Reload the app and try again.');
   const pa = $('printArea');
-  pa.innerHTML = '<div class="stickers">' + codes.map((c, i) => `<div class="stk"><div class="q" id="qr${i}"></div><div class="c">${esc(c)}</div><div class="n">FIRST CHOICE LAPTOPS</div></div>`).join('') + '</div>';
+  pa.innerHTML = '<div class="stickers">' + codes.map((c, i) => `<div class="stk"><div class="q" id="qr${i}"></div><div class="c">${esc(c)}</div><div class="n">${esc(stickerName(cachedLaptop(c)))}</div></div>`).join('') + '</div>';
   codes.forEach((c, i) => new QRCode($('qr' + i), { text: c, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M }));
   setTimeout(() => window.print(), 700);
 }

@@ -380,8 +380,8 @@ export const actions = {
   },
 
   // ----- delete the laptop (admin) -----
-  async delLaptop() {
-    const l = L(); if (!l) return;
+  async delLaptop(code) {   // code: from the lot's list; none: the open laptop
+    const l = code ? cachedLaptop(code) : L(); if (!l) return;
     let chk; try { chk = await read('delete_laptop_check', { p_laptop_id: l.id }); } catch (e) { return toast(e.message); }
     if (chk.reason) return dialog({ title: 'This laptop cannot be deleted', body: esc(chk.reason), ok: 'OK' });
     let mode = 'reduce';

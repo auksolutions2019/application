@@ -15,8 +15,9 @@ let olderSold = null;                // "Show older" sold laptops
 
 const lotLaptops = lot => {
   const mine = S.d.laptops.filter(l => l.lot_id === lot.id);
-  const extra = lotExtra.get(lot.id);
-  return extra && extra.length >= mine.length ? extra : mine;
+  // only old sold ones come from lotExtra, so a laptop deleted or added since then shows right
+  const old = (lotExtra.get(lot.id) || []).filter(l => l.sale && !S.byCode.has(l.code));
+  return [...mine, ...old].sort((a, b) => a.piece_no - b.piece_no);
 };
 const grpLabel = ln => /^Line d+$/.test(ln.label || '') ? 'Laptops' : ln.label === 'Mixed' ? 'Mixed, check later' : ln.label;
 const lotTitle = lot => lot.lines.length === 1 ? grpLabel(lot.lines[0]) : `${lot.lines.length} kinds of laptops`;
@@ -41,7 +42,7 @@ function lotDetail(b) {
   const canPick = l => owned(l) && !l.booking && !atService(l);
   const avail = ls.filter(canPick);
   const dealers = [...new Map(S.d.laptops.filter(l => l.sale?.customer_type === 'Dealer' && l.sale.mobile).map(l => [l.sale.mobile, l.sale])).values()];
-  const menu = kebab([['Print all stickers', `A.printLot('${b.id}')`], mgr && b.kind !== 'exchange' ? ['Add parts / expense', `A.addLotExpense('${b.id}')`] : null,
+  const menu = kebab([['Print all stickers', `A.printLot('${b.id}')`], mgr && b.kind !== 'exchange' ? ['Add laptops', `A.addToLot('${b.id}')`] : null, mgr && b.kind !== 'exchange' ? ['Add parts / expense', `A.addLotExpense('${b.id}')`] : null,
     adm && b.kind !== 'exchange' ? ['Delete lot', `A.delLot('${b.id}')`, true] : null], 'Lot actions');
   return `<div class="ld" id="bdetail"><div class="ldtop">${menu}</div>
   ${adm ? `<div class="ldm"><span>Lot cost ${b.cost != null ? rs(b.cost) : '–'}</span><span>${b.cost_missing ? `<b style="color:#9A6200">${b.cost_missing} without cost</b>` : 'All costs entered'}</span></div>` : ''}
@@ -49,11 +50,12 @@ function lotDetail(b) {
     ${adm ? (ln.line_cost != null ? `<b>${rs(ln.line_cost)}</b><span class="muted">${rs(ln.line_cost / ln.qty)} each</span>` : `<button class="sm" onclick="A.fillLineCost('${ln.id}',${ln.qty})">Fill in cost</button>`) : ''}
     ${adm && ln.line_cost != null && b.kind !== 'exchange' ? `<button class="sm ghost" onclick="A.fillLineCost('${ln.id}',${ln.qty})" aria-label="Change cost">✎</button>` : ''}</div>`).join('')}</div>
   <div class="row" style="margin:10px 0"><button class="ghost sm" onclick="A.printLot('${b.id}')">Print all stickers</button>
+    ${mgr && b.kind !== 'exchange' ? `<button class="ghost sm" onclick="A.addToLot('${b.id}')">Add laptops</button>` : ''}
     ${mgr && b.kind !== 'exchange' ? `<button class="ghost sm" onclick="A.addLotExpense('${b.id}')">Add parts / expense</button>` : ''}
     ${avail.length ? `<button class="ghost sm" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=!c.checked)">Tick all in stock</button>` : ''}</div>
   ${mgr && b.expenses?.length ? `<h3 class="sh" style="margin-top:6px">Parts and expenses for this lot</h3><div class="list flat">${b.expenses.map(e => `<div class="lrow" style="cursor:default"><span class="cm"><b>${e.count} × ${esc(e.type)}</b><span class="muted">${fmtD(e.spent_on)}${e.line_id ? ', ' + esc(grpLabel(b.lines.find(x => x.id === e.line_id) || {})) : ', all laptops'}</span>${noteLine(e.note, 'lot_expense', e.id)}</span>
      ${e.count > 1 ? `<span class="mtag">${e.units_left} of ${e.count} left</span>` : ''}<b>${rs(e.amount)}</b>${adm ? `<button class="sm ghost" onclick="A.delLotExpense('${e.id}')" aria-label="Delete">${ICON.trash}</button>` : ''}</div>`).join('')}</div>` : ''}
-  <div class="list flat" style="margin-top:10px">${ls.map(l => `<div class="lrow">${canPick(l) ? `<input type="checkbox" class="pick" value="${l.id}" aria-label="Select ${esc(l.code)}">` : '<span style="width:20px"></span>'}${thumb(l, '', true)}<span onclick="A.openLaptop('${esc(l.code)}')" style="flex:1;min-width:0">${tag(l.code)}<div class="muted" style="margin-top:4px">${esc(lapName(l))}</div></span>${status(l)}</div>`).join('')}</div>
+  <div class="list flat" style="margin-top:10px">${ls.map(l => `<div class="lrow">${canPick(l) ? `<input type="checkbox" class="pick" value="${l.id}" aria-label="Select ${esc(l.code)}">` : '<span style="width:20px"></span>'}${thumb(l, '', true)}<span onclick="A.openLaptop('${esc(l.code)}')" style="flex:1;min-width:0">${tag(l.code)}<div class="muted" style="margin-top:4px">${esc(lapName(l))}</div></span>${status(l)}${adm && canPick(l) && b.kind !== 'exchange' ? `<button class="sm ghost" onclick="A.delLaptop('${esc(l.code)}')" aria-label="Delete ${esc(l.code)}">${ICON.trash}</button>` : ''}</div>`).join('')}</div>
   ${avail.length ? `<h3 style="margin-top:18px">Sell ticked laptops together</h3><p class="muted">For a dealer or customer taking many laptops. The payment is shared across them, in the order ticked.</p>
   <label>Where the customer came from</label>${chips('llead', LEADS, 'Dealer')}
   ${chips('ltype', ['Retail', 'Dealer'], 'Dealer')}

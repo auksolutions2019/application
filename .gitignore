@@ -10,3 +10,5 @@ dist/
 supabase/private/
 
 handover/
+# Supabase CLI link for this PC (project ref): not for git
+supabase/.temp/

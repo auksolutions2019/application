@@ -1,6 +1,8 @@
 // Add a new lot, shopping-cart style: pick a laptop type, say how many, add it, repeat.
 // Each group the dealer adds becomes one lot_lines row in create_lot (the word "line" is never shown).
-import { $, esc, rs, tag, pad, todayIN } from '../ui/dom.js';
+// The same screen adds laptops to a lot that exists (D.lot, saved with add_to_lot).
+// Unfinished work is kept on this phone after every tap (drafts), so closing the screen loses nothing.
+import { $, esc, rs, tag, pad, todayIN, uuid } from '../ui/dom.js';
 import { ICON } from '../ui/icons.js';
 import { toast, openSheet, sheetHead, closeModal, confirmBox, guard } from '../ui/feedback.js';
 import { S, load, isMgr } from '../api/store.js';
@@ -24,10 +26,35 @@ const sizeText = z => z >= 1000 && z % 1000 === 0 ? z / 1000 + ' TB' : String(z)
 const chipText = (k, v) => k === 'gen' ? ord(v) : k === 'ram_gb' ? v + ' GB' : k === 'storage_gb' ? sizeText(v) : v;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-let D = null;   // the lot being built
+let D = null;   // the lot being built (D.lot: the id of the lot being added to)
 const blankForm = (brand = null) => ({ brand, brand_other: '', processor: null, processor_other: '', gen: null, ram_gb: null,
   storage_type: 'SSD', storage_gb: null, model: '', qty: 1, cost: '' });
 const blankMixed = () => ({ qty: 1, cost: '', brands: [] });
+
+// ---------- drafts ----------
+// shortcut: kept on this phone only, per user; move to the database if a lot must be continued on another phone
+const draftKey = lot => `fcl_lot_draft:${S.d.me.id}:${lot || 'new'}`;
+function dropDraft(lot) { try { localStorage.removeItem(draftKey(lot)); } catch (e) { /* private mode */ } }
+function saveDraft() {
+  if (!D) return true;
+  const f = D.f, started = D.items.length || D.note.trim() || D.m.cost !== '' || D.m.qty > 1 || D.m.brands.length
+    || ['brand', 'processor', 'gen', 'ram_gb', 'storage_gb'].some(k => f[k] != null) || f.model.trim() || f.cost !== '' || f.qty > 1;
+  if (!started) { dropDraft(D.lot); return true; }
+  try { localStorage.setItem(draftKey(D.lot), JSON.stringify({ ...D, quick: undefined })); return true; } catch (e) { return false; }
+}
+function readDraft(lot) { try { return JSON.parse(localStorage.getItem(draftKey(lot))); } catch (e) { return null; } }
+// Open the screen: the unfinished work if there is some, otherwise blank
+function startForm(head) {
+  const d = readDraft(head.lot);
+  D = { note: '', kind: 'purchase', items: [], mode: 'known', f: blankForm(), m: blankMixed(), edit: null, open: true, more: {}, ref: null, ...head, ...d, quick: quickList() };
+  if (d && !D.lot) {
+    if (!S.supById.has(D.supplier)) { D.supplier = head.supplier; D.lot_no = head.lot_no; }
+    // A lost reply (ref still set) may already have made this lot: keep its number, so the retry finds it
+    if (!D.ref && S.d.lots.some(x => x.prefix === prefix())) D.lot_no = nextLotNo(D.supplier);
+  }
+  openForm();
+  if (d) toast('Your unfinished laptops are back. Continue where you stopped.', 'ok');
+}
 
 // ---------- helpers ----------
 const sheetY = fn => { const s = $('sheet'), y = s ? s.scrollTop : 0; fn(); if (s) s.scrollTop = y; };   // no jumping
@@ -39,6 +66,7 @@ const specsOf = f => ({ brand: f.brand, brand_other: f.brand === 'Other' ? f.bra
 const formReady = f => !!(f.brand && f.processor && (f.brand !== 'Other' || f.brand_other.trim()) && (f.processor !== 'Other' || f.processor_other.trim()));
 const groupTitle = it => it.is_mixed ? 'Mixed, check later' : shorthand(it.specs) || 'Laptops';
 const prefix = () => {
+  if (D.lot) return S.lotById.get(D.lot)?.prefix || '';
   const s = S.supById.get(D.supplier), dt = D.date || todayIN();
   return s ? `${s.code}-${pad(+D.lot_no || 1, 2)}-${dt.slice(5, 7)}-${dt.slice(2, 4)}` : '';
 };
@@ -92,7 +120,7 @@ function mixedCard() {
   const m = D.m;
   return `<div class="mixhelp"><b>Mixed laptops</b><p class="muted">For a big lot where you don't know each model yet. Brand, processor, RAM and storage are filled in for each laptop when you test it.</p></div>
   ${qtyCost('m')}
-  <div class="lcrow"><span>Brands in this lot (optional)</span><div class="chips wrap" id="lcr_mbrands">${MIX_BRANDS.map(v => `<button type="button" class="${m.brands.includes(v) ? 'on' : ''}" onclick="A.lmBrand('${v}')">${v}</button>`).join('')}</div></div>
+  ${D.lot ? '' : `<div class="lcrow"><span>Brands in this lot (optional)</span><div class="chips wrap" id="lcr_mbrands">${MIX_BRANDS.map(v => `<button type="button" class="${m.brands.includes(v) ? 'on' : ''}" onclick="A.lmBrand('${v}')">${v}</button>`).join('')}</div></div>`}
   <button id="lc_add" class="addgrp" onclick="A.lcAdd()"></button>`;
 }
 function qtyCost(w) {
@@ -143,7 +171,7 @@ function renderList() {
   const n = total(), withCost = D.items.filter(it => it.cost != null), sumCost = withCost.reduce((t, it) => t + it.cost, 0);
   const noCost = D.items.filter(it => it.cost == null), noCostN = noCost.reduce((t, it) => t + it.qty, 0);
   const p = prefix();
-  box.innerHTML = `<div class="lothead"><span><i class="stepno">2</i>In this lot</span><span class="muted">${plural(n, 'laptop')}</span></div>
+  box.innerHTML = `<div class="lothead"><span><i class="stepno">2</i>${D.lot ? 'Laptops to add' : 'In this lot'}</span><span class="muted">${plural(n, 'laptop')}</span></div>
   ${D.items.length ? D.items.map((it, i) => {
     const sub = it.is_mixed ? ['Models filled in after testing', it.brands?.length ? it.brands.join(', ') : ''] : [it.specs.model];
     const cost = it.cost == null ? '<span class="nocost">cost not entered</span>'
@@ -153,25 +181,29 @@ function renderList() {
       <button class="ib2" onclick="A.lcEdit(${i})" aria-label="Change">✎</button><button class="ib2" onclick="A.lcDel(${i})" aria-label="Remove">${ICON.trash}</button></div>`;
   }).join('') : '<p class="muted" style="padding:10px 2px">Nothing added yet. Pick the laptops above and tap Add.</p>'}
   ${!D.open ? `<button class="ghost addmore" onclick="A.lcOpen()">${ICON.plus}Add more laptops</button>` : ''}
-  ${n ? `<div class="prev lotsum"><span class="muted">Stickers will read</span><div style="margin:6px 0">${tag(p + '-001')}${n > 1 ? ` <span class="muted">to</span> ${tag(p + '-' + pad(n, 3))}` : ''}</div>
+  ${n ? `<div class="prev lotsum">${D.lot ? '<span class="muted">Sticker numbers continue after the last one of this lot.</span>'
+    : `<span class="muted">Stickers will read</span><div style="margin:6px 0">${tag(p + '-001')}${n > 1 ? ` <span class="muted">to</span> ${tag(p + '-' + pad(n, 3))}` : ''}</div>`}
     <div class="sumrow"><b>${plural(n, 'laptop')}</b><b>${withCost.length ? rs(sumCost) : ''}</b></div>
     ${noCostN ? `<span class="muted">${noCostN} ${noCost.every(it => it.is_mixed) ? 'mixed ' : ''}${noCostN === 1 ? 'laptop has' : 'laptops have'} no cost yet. You can add it later.</span>` : ''}</div>` : ''}`;
   const cb = $('lotcreate');
-  if (cb) { cb.disabled = !n; cb.textContent = n ? `Create lot and print ${plural(n, 'sticker')}` : 'Add laptops to create the lot'; }
+  if (cb) { cb.disabled = !n; cb.textContent = D.lot ? (n ? `Save ${plural(n, 'laptop')} to the lot` : 'Pick the laptops to add')
+    : n ? `Create lot and print ${plural(n, 'sticker')}` : 'Add laptops to create the lot'; }
 }
 function renderAll() { sheetY(() => { renderCard(); renderList(); }); }
 
 function openForm() {
   const sups = S.d.suppliers.filter(s => s.code !== '00');
-  openSheet(`${sheetHead('Add a new lot', 'Pick the laptops you bought. Each gets its own QR sticker.')}
+  openSheet(`${D.lot ? sheetHead('Add laptops to lot ' + esc(prefix()), 'Forgotten, or the supplier gave more. Each gets the next sticker number.')
+  : `${sheetHead('Add a new lot', 'Pick the laptops you bought. Each gets its own QR sticker.')}
   <label>Supplier</label><select id="bsup" onchange="A.lotSup(this.value)">${sups.map(s => `<option value="${s.id}" ${s.id === D.supplier ? 'selected' : ''}>${s.code}, ${esc(s.name)}</option>`).join('')}</select>
   <div class="row nw"><div><label>Lot no.</label><input id="bno" type="number" min="1" max="99" value="${esc(D.lot_no)}" oninput="A.lotHead('lot_no',this.value)"></div>
-  <div style="flex:2"><label>Purchase date</label><input id="bdate" type="date" value="${esc(D.date)}" max="${todayIN()}" onchange="A.lotHead('date',this.value)"></div></div>
+  <div style="flex:2"><label>Purchase date</label><input id="bdate" type="date" value="${esc(D.date)}" max="${todayIN()}" onchange="A.lotHead('date',this.value)"></div></div>`}
   <div id="lotcard"></div>
   <div id="lotlist"></div>
-  <label class="tog"><input type="checkbox" id="bopen" ${D.kind === 'opening' ? 'checked' : ''} onchange="A.lotHead('kind',this.checked?'opening':'purchase')">Opening stock (laptops the shop had before this app)</label>
-  <label>Note (optional)</label><input id="bnote" maxlength="300" value="${esc(D.note)}" placeholder="e.g. bought at Hyderabad expo" oninput="A.lotHead('note',this.value)">
-  <button id="lotcreate" class="createlot" onclick="A.createLot()"></button>`);
+  ${D.lot ? '' : `<label class="tog"><input type="checkbox" id="bopen" ${D.kind === 'opening' ? 'checked' : ''} onchange="A.lotHead('kind',this.checked?'opening':'purchase')">Opening stock (laptops the shop had before this app)</label>
+  <label>Note (optional)</label><input id="bnote" maxlength="300" value="${esc(D.note)}" placeholder="e.g. bought at Hyderabad expo" oninput="A.lotHead('note',this.value)">`}
+  <button id="lotcreate" class="createlot" onclick="A.createLot()"></button>
+  <div class="row nw" style="margin-top:10px"><button class="ghost" onclick="A.lotLater()">Save and finish later</button><button class="ghost" onclick="A.lotClear()">Clear all</button></div>`);
   renderCard(); renderList();
 }
 
@@ -197,9 +229,20 @@ export const actions = {
     if (!isMgr()) return toast('Ask the admin or co-admin to add lots.');
     const sups = S.d.suppliers.filter(s => s.code !== '00');
     if (!sups.length) { toast('Add a supplier first'); return A.go('suppliers'); }
-    D = { supplier: sups[0].id, lot_no: nextLotNo(sups[0].id), date: todayIN(), kind: 'purchase', note: '',
-      items: [], mode: 'known', f: blankForm(), m: blankMixed(), edit: null, open: true, more: {}, quick: quickList() };
-    openForm();
+    startForm({ supplier: sups[0].id, lot_no: nextLotNo(sups[0].id), date: todayIN() });
+  },
+  addToLot(id) {
+    if (!isMgr()) return toast('Ask the admin or co-admin to add laptops.');
+    startForm({ lot: id });
+  },
+  lotLater() {
+    if (!saveDraft()) return toast('This phone could not save it. Finish the lot before closing.');
+    closeModal(); toast('Saved on this phone. Open it again to continue.', 'ok');
+  },
+  async lotClear() {
+    if (!await confirmBox('Clear everything here?', 'The laptops you picked on this screen are removed.', 'Clear', 1)) return;
+    const lot = D.lot; dropDraft(lot); D = null;
+    if (lot) actions.addToLot(lot); else actions.addLot();
   },
   lotSup(id) { D.supplier = id; D.lot_no = nextLotNo(id); $('bno').value = D.lot_no; sheetY(renderList); },
   lotHead(k, v) { D[k] = v; if (k === 'lot_no' || k === 'date') sheetY(renderList); },
@@ -267,7 +310,7 @@ export const actions = {
     // Picked laptops in the card but did not tap Add
     if (D.open && D.mode === 'known' && formReady(D.f)) {
       const sh = `${cleanQty(D.f.qty)} × ${shorthand(specsOf(D.f))}`;
-      if (await confirmBox('Add these laptops too?', `You picked ${esc(sh)} but did not tap Add.`, 'Add them')) { if (!addFromCard()) return; D.open = false; renderAll(); }
+      if (await confirmBox('Add these laptops too?', `You picked ${esc(sh)} but did not tap Add.`, 'Add them')) { if (!addFromCard()) return; D.open = false; D.ref = null; renderAll(); }
       else if (!D.items.length) return;
     }
     if (!D.items.length) return toast('Add at least one laptop');
@@ -275,11 +318,21 @@ export const actions = {
     const brands = [...new Set(D.items.filter(it => it.is_mixed).flatMap(it => it.brands || []))];
     const note = [D.note.trim(), brands.length ? `Mixed: ${brands.join(', ')}` : ''].filter(Boolean).join('. ').slice(0, 300);
     await guard(async () => {
-      const r = await write('create_lot', { p_supplier_id: D.supplier, p_lot_no: +D.lot_no, p_bought_on: D.date, p_lines: lines, p_kind: D.kind, p_note: note });
-      showLot(r.lot_id); closeModal(); D = null; await load();
-      toast(`Lot ${r.prefix} created with ${plural(r.qty, 'sticker')}`, 'ok');
+      // the same ref until something changes: a retry after a lost reply is never saved twice
+      D.ref = D.ref || uuid(); saveDraft();
+      const lot = D.lot;
+      const r = lot ? await write('add_to_lot', { p_lot_id: lot, p_lines: lines, p_client_ref: D.ref })
+        : await write('create_lot', { p_supplier_id: D.supplier, p_lot_no: +D.lot_no, p_bought_on: D.date, p_lines: lines, p_kind: D.kind, p_note: note, p_client_ref: D.ref });
+      dropDraft(lot); showLot(r.lot_id); closeModal(); D = null; await load();
+      toast(lot ? `${plural(r.qty, 'laptop')} added to lot ${r.prefix}` : `Lot ${r.prefix} created with ${plural(r.qty, 'sticker')}`, 'ok');
       if (A.view() !== 'stock') A.go('stock');
       if (await confirmBox('Print the stickers now?', `${plural(r.qty, 'QR sticker')} for lot ${r.prefix}, 4 per row on A4 gum paper.`, 'Print')) printStickers(r.codes);
     });
   }
 };
+
+// Every change on this screen is kept at once
+for (const k of Object.keys(actions).filter(k => /^(lc|lm|lotSup|lotHead)/.test(k))) {
+  const f = actions[k];
+  actions[k] = (...a) => { const r = f(...a); if (D) { D.ref = null; saveDraft(); } return r; };
+}
