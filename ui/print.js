@@ -1,4 +1,4 @@
-// Printing: QR stickers (A4 gum paper, 4 per row), the bill (the dealer's invoice design, A4 only) and the report PDF.
+// Printing: the old QR stickers (A4 gum paper, 4 per row; the 21-label sheet is in labels.js), the bill (the dealer's invoice design, A4 only) and the report PDF.
 // Bill: colour for the PDF that is saved / sent on WhatsApp, black and white for printing (Settings: "Print in black and white").
 import { $, esc, rs, addMonths, todayIN } from './dom.js';
 import { toast } from './feedback.js';
@@ -6,8 +6,8 @@ import { lapName } from './specs.js';
 import { cachedLaptop } from '../api/store.js';
 import { rupeesInWords } from './words.js';
 
-// "FCL-Lenovo"; just "FCL" while the brand is not known (mixed lots)
-export const stickerName = l => ['FCL', l?.brand === 'Other' ? l.brand_other : l?.brand].filter(Boolean).join('-');
+// "FCL-Latitude 5490"; the brand while the model is not entered ("FCL-Dell"); just "FCL" when neither is known
+export const stickerName = l => ['FCL', (l?.model || '').trim() || (l?.brand === 'Other' ? l.brand_other : l?.brand)].filter(Boolean).join('-');
 
 export function printStickers(codes) {
   if (typeof QRCode === 'undefined') return toast('The QR maker did not load. Reload the app and try again.');
@@ -49,8 +49,8 @@ function names(l) {
   const brand = l.brand === 'Other' ? l.brand_other : l.brand, proc = l.processor === 'Other' ? l.processor_other : l.processor;
   const title = [brand, l.model].filter(Boolean).join(' ') || l.shorthand || 'Laptop';
   const cpu = [proc, l.gen ? ord(l.gen) + ' gen' : ''].filter(Boolean).join(' ');
-  const st = l.storage_gb ? `${l.storage_gb >= 1000 && l.storage_gb % 1000 === 0 ? l.storage_gb / 1000 + 'TB' : l.storage_gb + 'GB'} ${l.storage_type || ''}`.trim() : '';
-  return { title, line1: cpu ? `${title}, ${cpu}` : title, line2: [l.ram_gb ? `${l.ram_gb}GB RAM` : '', st].filter(Boolean).join(', ') };
+  const st = l.storage_gb === 0 ? 'Storage NA' : l.storage_gb ? `${l.storage_gb >= 1000 && l.storage_gb % 1000 === 0 ? l.storage_gb / 1000 + 'TB' : l.storage_gb + 'GB'} ${l.storage_type || ''}`.trim() : '';
+  return { title, line1: cpu ? `${title}, ${cpu}` : title, line2: [l.ram_gb === 0 ? 'RAM NA' : l.ram_gb ? `${l.ram_gb}GB RAM` : '', st].filter(Boolean).join(', ') };
 }
 
 // Everything on one bill: one laptop, or all laptops of a bulk sale

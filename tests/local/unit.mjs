@@ -27,6 +27,15 @@ eq(addMonths('2026-10-04', 3), '2027-01-04', '3 months from 04-10-2026 is 04-01-
 eq(addMonths('2026-10-04', 12), '2027-10-04', '12 months from 04-10-2026 is 04-10-2027');
 eq(addMonths('2026-01-31', 1), '2026-02-28', 'month end: 31-01-2026 + 1 month is 28-02-2026 (same as the database)');
 
+console.log('Specs shorthand (same as private.shorthand in the database)');
+const { shorthand } = await import('../../ui/specs.js');
+const sp = (ram_gb, storage_gb, storage_type = null) => shorthand({ brand: 'Dell', processor: 'i5', gen: 8, ram_gb, storage_gb, storage_type });
+eq(sp(0, 0), 'Dell i5 8th NA/NA', 'RAM and storage not available: NA/NA');
+eq(sp(8, 0), 'Dell i5 8th 8/NA', 'storage not available: 8/NA');
+eq(sp(null, 256, 'SSD'), 'Dell i5 8th ?/256', 'RAM not entered yet stays "?"');
+eq(sp(8, null), 'Dell i5 8th 8/N', 'storage not entered yet stays "N"');
+eq(sp(8, 500, 'HDD'), 'Dell i5 8th 8/500 HDD', 'HDD is still shown');
+
 console.log('Photo delete: Cloudinary helpers (supabase/functions/photo-delete)');
 const fnDir = new URL('../../supabase/functions/', import.meta.url);
 const tmp = mkdtempSync(join(tmpdir(), 'fcl-fn-'));

@@ -5,13 +5,15 @@ import { toast, empty, openSheet, sheetHead, closeModal, confirmBox, dialog, gua
 import { S, load, isAdmin, isMgr, role } from '../api/store.js';
 import { read, write } from '../api/client.js';
 import { lapName, PROCS, RAMS } from '../ui/specs.js';
-import { printStickers } from '../ui/print.js';
+import { openLabels } from '../ui/labels.js';
 import { accessoriesView, accPicker, giveWithSale } from './accessories.js';
 import { status, lapRow, owned, atService, ageDays, oldDays, testsPassed, matches, LEADS, noteLine, thumb } from './common.js';
 
 let stockTab = 'lots', stockQ = '', stockF = 'all', openLot = null, spec = { processor: '', ram: '', storage: '' };
 const lotExtra = new Map();          // laptops of a lot that are not in the snapshot (old sold ones)
 let olderSold = null;                // "Show older" sold laptops
+const picked = new Set();            // All laptops: codes ticked for printing labels
+let shown = [];                      // codes the current filter shows (Select all)
 
 const lotLaptops = lot => {
   const mine = S.d.laptops.filter(l => l.lot_id === lot.id);
@@ -42,17 +44,17 @@ function lotDetail(b) {
   const canPick = l => owned(l) && !l.booking && !atService(l);
   const avail = ls.filter(canPick);
   const dealers = [...new Map(S.d.laptops.filter(l => l.sale?.customer_type === 'Dealer' && l.sale.mobile).map(l => [l.sale.mobile, l.sale])).values()];
-  const menu = kebab([['Print all stickers', `A.printLot('${b.id}')`], mgr && b.kind !== 'exchange' ? ['Add laptops', `A.addToLot('${b.id}')`] : null, mgr && b.kind !== 'exchange' ? ['Add parts / expense', `A.addLotExpense('${b.id}')`] : null,
+  const menu = kebab([['Print all labels', `A.printLot('${b.id}')`], mgr && b.kind !== 'exchange' ? ['Add laptops', `A.addToLot('${b.id}')`] : null, mgr && b.kind !== 'exchange' ? ['Add parts / expense', `A.addLotExpense('${b.id}')`] : null,
     adm && b.kind !== 'exchange' ? ['Delete lot', `A.delLot('${b.id}')`, true] : null], 'Lot actions');
   return `<div class="ld" id="bdetail"><div class="ldtop">${menu}</div>
   ${adm ? `<div class="ldm"><span>Lot cost ${b.cost != null ? rs(b.cost) : '–'}</span><span>${b.cost_missing ? `<b style="color:#9A6200">${b.cost_missing} without cost</b>` : 'All costs entered'}</span></div>` : ''}
   <h3 class="sh" style="margin-top:10px">Laptops in this lot</h3><div class="list flat" style="margin-top:8px">${b.lines.map(ln => `<div class="lrow" style="cursor:default"><span class="cm"><b>${esc(grpLabel(ln))}</b><span class="muted">${ln.qty} laptop${ln.qty > 1 ? 's' : ''}</span></span>
     ${adm ? (ln.line_cost != null ? `<b>${rs(ln.line_cost)}</b><span class="muted">${rs(ln.line_cost / ln.qty)} each</span>` : `<button class="sm" onclick="A.fillLineCost('${ln.id}',${ln.qty})">Fill in cost</button>`) : ''}
     ${adm && ln.line_cost != null && b.kind !== 'exchange' ? `<button class="sm ghost" onclick="A.fillLineCost('${ln.id}',${ln.qty})" aria-label="Change cost">✎</button>` : ''}</div>`).join('')}</div>
-  <div class="row" style="margin:10px 0"><button class="ghost sm" onclick="A.printLot('${b.id}')">Print all stickers</button>
+  <div class="row" style="margin:10px 0"><button class="ghost sm" onclick="A.printLot('${b.id}')">Print all labels</button>
     ${mgr && b.kind !== 'exchange' ? `<button class="ghost sm" onclick="A.addToLot('${b.id}')">Add laptops</button>` : ''}
     ${mgr && b.kind !== 'exchange' ? `<button class="ghost sm" onclick="A.addLotExpense('${b.id}')">Add parts / expense</button>` : ''}
-    ${avail.length ? `<button class="ghost sm" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=!c.checked)">Tick all in stock</button>` : ''}</div>
+    ${avail.length ? `<button class="ghost sm" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=!c.checked)">Tick all in stock</button><button class="ghost sm" onclick="A.printTicked()">Print labels for ticked</button>` : ''}</div>
   ${mgr && b.expenses?.length ? `<h3 class="sh" style="margin-top:6px">Parts and expenses for this lot</h3><div class="list flat">${b.expenses.map(e => `<div class="lrow" style="cursor:default"><span class="cm"><b>${e.count} × ${esc(e.type)}</b><span class="muted">${fmtD(e.spent_on)}${e.line_id ? ', ' + esc(grpLabel(b.lines.find(x => x.id === e.line_id) || {})) : ', all laptops'}</span>${noteLine(e.note, 'lot_expense', e.id)}</span>
      ${e.count > 1 ? `<span class="mtag">${e.units_left} of ${e.count} left</span>` : ''}<b>${rs(e.amount)}</b>${adm ? `<button class="sm ghost" onclick="A.delLotExpense('${e.id}')" aria-label="Delete">${ICON.trash}</button>` : ''}</div>`).join('')}</div>` : ''}
   <div class="list flat" style="margin-top:10px">${ls.map(l => `<div class="lrow">${canPick(l) ? `<input type="checkbox" class="pick" value="${l.id}" aria-label="Select ${esc(l.code)}">` : '<span style="width:20px"></span>'}${thumb(l, '', true)}<span onclick="A.openLaptop('${esc(l.code)}')" style="flex:1;min-width:0">${tag(l.code)}<div class="muted" style="margin-top:4px">${esc(lapName(l))}</div></span>${status(l)}${adm && canPick(l) && b.kind !== 'exchange' ? `<button class="sm ghost" onclick="A.delLaptop('${esc(l.code)}')" aria-label="Delete ${esc(l.code)}">${ICON.trash}</button>` : ''}</div>`).join('')}</div>
@@ -84,14 +86,21 @@ function laptopsView() {
   if (q) ls = ls.filter(l => matches(l, q));
   const n = k => S.d.laptops.filter(l => F(l, k)).length;
   const gens = [...new Set(S.d.laptops.map(l => l.gen).filter(Boolean))].sort((a, b) => a - b);
-  const sizes = [...new Set(S.d.laptops.map(l => l.storage_gb).filter(Boolean))].sort((a, b) => a - b);
-  const sel = (id, label, opts, cur) => `<select style="flex:1;min-width:0;padding:8px" onchange="A.setSpecF('${id}',this.value)"><option value="">${label}</option>${opts.map(o => `<option ${String(o) === cur ? 'selected' : ''} value="${o}">${o}</option>`).join('')}</select>`;
+  const sizes = [...new Set(S.d.laptops.map(l => l.storage_gb).filter(v => v != null))].sort((a, b) => a - b);
+  shown = ls.map(l => l.code);
+  const nPick = shown.filter(c => picked.has(c)).length;
+  const sel = (id, label, opts, cur) => `<select style="flex:1;min-width:0;padding:8px" onchange="A.setSpecF('${id}',this.value)"><option value="">${label}</option>${opts.map(o => `<option ${String(o) === cur ? 'selected' : ''} value="${o}">${o === 0 ? 'NA' : o}</option>`).join('')}</select>`;
   return `<input id="sq" class="search" placeholder="Search code, serial, model, i5 8th or customer" value="${esc(stockQ)}" oninput="A.stockSearch(this.value)">
   <div class="chips">${[['all', 'All'], ['in', 'In stock'], ['untested', 'Not tested'], ['old', 'Over ' + od + ' days'], ['res', 'Booked'], ['svc', 'At service'], ['due', 'Money due'], ['sold', 'Sold']].map(([k, t]) => `<button class="${stockF === k ? 'on' : ''}" onclick="A.stockFilter('${k}')">${t} <span>${n(k)}</span></button>`).join('')}</div>
-  <div class="row nw" style="gap:6px;margin-bottom:12px">${sel('processor', 'Processor', PROCS.filter(p => p !== 'Other'), spec.processor)}${sel('gen', 'Gen', gens, spec.gen)}${sel('ram', 'RAM', RAMS, spec.ram)}${sel('storage', 'Storage', sizes, spec.storage)}</div>
-  <div class="list">${ls.length ? [...ls].reverse().slice(0, 200).map(lapRow).join('') : '<p class="muted" style="padding:18px">No laptops match.</p>'}</div>
+  <div class="row nw" style="gap:6px;margin-bottom:12px">${sel('processor', 'Processor', PROCS.filter(p => p !== 'Other'), spec.processor)}${sel('gen', 'Gen', gens, spec.gen)}${sel('ram', 'RAM', [...RAMS, 0], spec.ram)}${sel('storage', 'Storage', sizes, spec.storage)}</div>
+  ${ls.length ? `<div class="row nw pickbar"><label class="tog inline"><input type="checkbox" ${nPick && nPick === shown.length ? 'checked' : ''} onchange="A.lblAll(this.checked)">Select all ${ls.length}</label>
+    <button class="sm" id="pickbtn" onclick="A.printPicked()" ${picked.size ? '' : 'disabled'}>${pickText()}</button></div>` : ''}
+  <div class="list">${ls.length ? [...ls].reverse().slice(0, 200).map(l => `<div class="selrow"><input type="checkbox" class="lsel" aria-label="Select ${esc(l.code)}" ${picked.has(l.code) ? 'checked' : ''} onchange="A.lblPick('${esc(l.code)}',this.checked)">${lapRow(l)}</div>`).join('') : '<p class="muted" style="padding:18px">No laptops match.</p>'}</div>
   ${stockF === 'sold' && S.d.hidden_sold > 0 && !olderSold ? `<button class="ghost" style="width:100%" onclick="A.showOlderSold()">Show ${S.d.hidden_sold} older sold laptops</button>` : ''}`;
 }
+
+const pickText = () => picked.size ? `Print labels (${picked.size})` : 'Print labels';
+function pickBar() { const b = $('pickbtn'); if (b) { b.textContent = pickText(); b.disabled = !picked.size; } }
 
 export const views = {
   stock() {
@@ -120,7 +129,18 @@ export const actions = {
     }
   },
   openLot(id) { stockTab = 'lots'; openLot = null; A.go('stock'); actions.toggleLot(id); setTimeout(() => $('bdetail')?.scrollIntoView({ behavior: 'smooth' }), 300); },
-  printLot(id) { const lot = S.lotById.get(id); printStickers(lotLaptops(lot).map(l => l.code)); },
+  printLot(id) { const lot = S.lotById.get(id); openLabels(lotLaptops(lot).map(l => l.code)); },
+  printTicked() {
+    const ids = new Set([...document.querySelectorAll('.pick:checked')].map(c => c.value));
+    openLabels(S.d.laptops.filter(l => ids.has(l.id)).map(l => l.code));
+  },
+  lblPick(code, on) { if (on) picked.add(code); else picked.delete(code); pickBar(); },
+  lblAll(on) {
+    shown.forEach(c => on ? picked.add(c) : picked.delete(c));
+    document.querySelectorAll('.lsel').forEach(c => { c.checked = on; });
+    pickBar();
+  },
+  printPicked() { openLabels([...picked]); },
   fillDealer(name, mob) { $('lname').value = name; $('lmob').value = mob; },
 
   async fillLineCost(lineId, qty) {

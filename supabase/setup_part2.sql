@@ -714,7 +714,7 @@ begin
   end loop;
 end $$;
 
--- Rows that are not deleted. Used by every read in 0006 and by the delete rules in 0010.
+-- Rows that are not deleted. Used by every read in 0006 and by the delete rules in 0008b.
 create or replace view private.live_laptops  as select * from public.laptops  where deleted_at is null;
 create or replace view private.live_lots     as select * from public.lots     where deleted_at is null;
 create or replace view private.live_suppliers as select * from public.suppliers where deleted_at is null;

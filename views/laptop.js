@@ -6,7 +6,7 @@ import { toast, openSheet, closeModal, confirmBox, dialog, amountBox, guard, MET
 import { S, load, laptopByCode, cachedLaptop, isAdmin, isMgr, role } from '../api/store.js';
 import { read, write, updateLaptop, fn } from '../api/client.js';
 import { specEditor, wireSpecEditor, readSpecs, lapName, SKILLS } from '../ui/specs.js';
-import { printStickers, printBill, billText, warrantyOf } from '../ui/print.js';
+import { printBill, billText, warrantyOf } from '../ui/print.js';
 import { accPicker, giveWithSale, resetPicker } from './accessories.js';
 import { TESTS, LEADS, status, testBadge, testCount, testsPassed, ageDays, oldDays, atService, lotOf, noteLine, thumb } from './common.js';
 
@@ -31,7 +31,7 @@ function render() {
   const hi = atService(l) ? 'svc' : l.sale ? 'hand' : '';
   $('sheet').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:start;gap:10px">
     <div class="lhead">${thumb(l, 'lg')}<div style="min-width:0"><div style="margin-bottom:8px">${tag(l.code, 1)}</div><div class="muted">${lot ? `${lot.supplier_name ? esc(lot.supplier_name) + ', ' : ''}${MON[lot.month - 1]} ${lot.year}` : ''}${l.notes ? ', ' + esc(l.notes) : ''}</div></div></div>
-    <div class="hbtns">${kebab([['Edit specs', 'A.editSpecs(true)'], ['Reprint sticker', `A.printStickers(['${esc(l.code)}'])`],
+    <div class="hbtns">${kebab([['Edit specs', 'A.editSpecs(true)'], ['Print label', `A.printLabels(['${esc(l.code)}'])`],
       isAdmin() ? ['Delete laptop', 'A.delLaptop()', true] : null], 'Laptop actions')}<button class="ghost sm" onclick="A.closeModal()" aria-label="Close">${ICON.x}</button></div></div>
   <div class="badges">${status(l)}${testBadge(l)}${w ? w.badge : ''}${!l.sale && age >= oldDays() ? `<span class="pill due">${age} days in stock</span>` : ''}${isAdmin() && l.cost == null && l.full_cost == null ? '<span class="warnmark">Cost missing</span>' : ''}</div>
   ${svc ? `<div class="svcbox">${ICON.tool}<div><b>With ${esc(svc.partner)} since ${fmtD(svc.given_on)}</b><div class="${svc.overdue ? 'overdue' : 'muted'}">${svc.days_out} day${svc.days_out === 1 ? '' : 's'} out${svc.expected_on ? `, expected back ${fmtD(svc.expected_on)}${svc.overdue ? ' (overdue)' : ''}` : ''}${svc.kind === 'warranty' ? ', customer warranty' : ''}</div></div></div>` : ''}
@@ -44,7 +44,7 @@ function render() {
     <button class="${mtab === 'svc' ? 'on' : ''} ${hi === 'svc' ? 'hi' : ''}" onclick="A.lapTab('svc')">${ICON.tool}Give for service</button></div>
   <div class="minitabs"><a class="${mtab === 'test' ? 'on' : ''}" onclick="A.lapTab('test')">Tests ${testCount(l)}/${TESTS.length}</a></div>
   ${mtab === 'test' ? testPane(l) : mtab === 'parts' ? partsPane(l) : mtab === 'svc' ? svcPane(l) : handPane(l)}
-  <div class="row" style="margin-top:18px"><button class="ghost sm" onclick="A.printStickers(['${esc(l.code)}'])">Reprint sticker</button></div>
+  <div class="row" style="margin-top:18px"><button class="ghost sm" onclick="A.printLabels(['${esc(l.code)}'])">Print label</button></div>
   ${l.returns?.length ? `<h3 class="sh">Earlier sales, returned</h3><div class="list flat">${l.returns.map(r => `<div class="lrow"><span class="cm">${esc(r.name)}, sold ${fmtD(r.sold_on)}, returned ${fmtD(r.returned_on)}</span><b>${rs(r.refund)} back</b></div>`).join('')}</div>` : ''}`;
   if (editSpecs) wireSpecEditor('ls_');
   const hp = $('hprice'); if (hp) actions.safeHint(hp);
@@ -401,8 +401,7 @@ export const actions = {
       closeModal(); await load();
       toast(`${l.code} deleted. You can restore it from More → Recently deleted for 30 days.`, 'ok');
     });
-  },
-  printStickers
+  }
 };
 
 function openModalWith() {

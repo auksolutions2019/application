@@ -8,7 +8,7 @@ import { toast, openSheet, sheetHead, closeModal, confirmBox, guard } from '../u
 import { S, load, isMgr } from '../api/store.js';
 import { write } from '../api/client.js';
 import { shorthand } from '../ui/specs.js';
-import { printStickers } from '../ui/print.js';
+import { openLabels } from '../ui/labels.js';
 import { showLot } from './stock.js';
 
 const BRANDS = ['Dell', 'HP', 'Lenovo', 'Acer', 'Asus', 'Apple', 'Other'];
@@ -17,13 +17,13 @@ const MIX_BRANDS = ['Dell', 'HP', 'Lenovo', 'Acer', 'Asus', 'Apple'];
 const ROWS = {
   processor: [['i3', 'i5', 'i7', 'Pentium', 'Celeron', 'Ryzen 5', 'Other'], ['i9', 'Ryzen 3', 'Ryzen 7']],
   gen: [[4, 5, 6, 7, 8, 10, 11, 12], [2, 3, 9, 13]],
-  ram_gb: [[4, 8, 16, 32], [6, 12]],
-  storage_gb: [[128, 256, 512, 1000], [120, 240, 320, 500]]
+  ram_gb: [[4, 8, 16, 32, 0], [6, 12]],                     // 0 = Not available
+  storage_gb: [[128, 256, 512, 1000, 0], [120, 240, 320, 500]]
 };
 const MAX_QTY = 500, MAX_GROUPS = 99;
 const ord = n => (n % 100 >= 11 && n % 100 <= 13) ? n + 'th' : n + (['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const sizeText = z => z >= 1000 && z % 1000 === 0 ? z / 1000 + ' TB' : String(z);
-const chipText = (k, v) => k === 'gen' ? ord(v) : k === 'ram_gb' ? v + ' GB' : k === 'storage_gb' ? sizeText(v) : v;
+const chipText = (k, v) => +v === 0 && (k === 'ram_gb' || k === 'storage_gb') ? 'Not available' : k === 'gen' ? ord(v) : k === 'ram_gb' ? v + ' GB' : k === 'storage_gb' ? sizeText(v) : v;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 let D = null;   // the lot being built (D.lot: the id of the lot being added to)
@@ -82,7 +82,7 @@ function quickList() {
     for (const ln of lot.lines || []) {
       if (ln.is_mixed || !ln.brand || !ln.processor) continue;
       const sp = { brand: ln.brand, brand_other: ln.brand_other || '', processor: ln.processor, processor_other: ln.processor_other || '',
-        gen: ln.gen, ram_gb: ln.ram_gb, storage_type: ln.storage_type || 'SSD', storage_gb: ln.storage_gb };
+        gen: ln.gen, ram_gb: ln.ram_gb, storage_type: ln.storage_gb === 0 ? null : ln.storage_type || 'SSD', storage_gb: ln.storage_gb };
       const key = JSON.stringify(sp), e = m.get(key) || { specs: sp, n: 0, models: new Map() };
       e.n += ln.qty || 1;
       if (ln.model) e.models.set(ln.model, (e.models.get(ln.model) || 0) + (ln.qty || 1));
@@ -94,6 +94,12 @@ function quickList() {
 }
 
 // ---------- the add card ----------
+// Storage Not available: no SSD/HDD (buttons off); any size: SSD unless HDD is picked
+function syncType() {
+  const f = D.f;
+  if (f.storage_gb === 0) f.storage_type = null; else if (!f.storage_type) f.storage_type = 'SSD';
+  $('lcr_storage')?.querySelectorAll(':scope > button').forEach(b => { b.disabled = f.storage_gb === 0; b.classList.toggle('on', b.textContent === f.storage_type); });
+}
 function chipRow(k) {
   const f = D.f, cur = f[k], [main, more] = ROWS[k];
   const open = D.more[k] || more.includes(cur) || (k === 'storage_gb' && cur != null && !main.includes(cur));
@@ -110,7 +116,7 @@ function knownCard() {
   <div class="lcrow"><span>Generation</span><div class="chips wrap" id="lcr_gen">${chipRow('gen')}</div></div>
   <div class="lcrow"><span>RAM</span><div class="chips wrap" id="lcr_ram_gb">${chipRow('ram_gb')}</div></div>
   <div class="lcrow"><span>Storage</span><div class="chips wrap" id="lcr_storage">
-    ${['SSD', 'HDD'].map(v => `<button type="button" class="${f.storage_type === v ? 'on' : ''}" onclick="A.lcPick('storage_type','${v}')">${v}</button>`).join('')}<i class="gap"></i><span id="lcr_storage_gb" class="chipset">${chipRow('storage_gb')}</span></div>
+    ${['SSD', 'HDD'].map(v => `<button type="button" class="${f.storage_type === v ? 'on' : ''}" ${f.storage_gb === 0 ? 'disabled' : ''} onclick="A.lcPick('storage_type','${v}')">${v}</button>`).join('')}<i class="gap"></i><span id="lcr_storage_gb" class="chipset">${chipRow('storage_gb')}</span></div>
     <input class="sm ${D.more.storage_gb || sizeOther ? '' : 'hidden'}" id="lc_size_other" type="number" inputmode="numeric" placeholder="Other size in GB" value="${sizeOther ? f.storage_gb : ''}" oninput="A.lcSize(this.value)"></div>
   <label>Model (optional)</label><input id="lc_model" placeholder="e.g. Latitude 5490" value="${esc(f.model)}" oninput="A.lcSet('model',this.value)">
   ${qtyCost('f')}
@@ -253,6 +259,7 @@ export const actions = {
     const nv = ['gen', 'ram_gb', 'storage_gb'].includes(k) ? +v : v;
     f[k] = String(cur) === String(nv) && k !== 'storage_type' ? null : nv;   // tap again to clear (SSD/HDD always one)
     if (k === 'storage_gb' && $('lc_size_other')) $('lc_size_other').value = '';
+    if (k === 'storage_gb') syncType();
     sheetY(() => {
       if (k === 'brand') { $('lcr_brand').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === f.brand)); $('lc_brand_other').classList.toggle('hidden', f.brand !== 'Other'); }
       else if (k === 'storage_type') $('lcr_storage').querySelectorAll(':scope > button').forEach(b => b.classList.toggle('on', b.textContent === f.storage_type));
@@ -265,7 +272,7 @@ export const actions = {
     D.more[k] = true;
     sheetY(() => { $('lcr_' + k).innerHTML = chipRow(k); if (k === 'storage_gb') $('lc_size_other').classList.remove('hidden'); });
   },
-  lcSize(v) { const n = Math.floor(+v); D.f.storage_gb = v.trim() && n > 0 ? n : null; sheetY(() => { $('lcr_storage_gb').innerHTML = chipRow('storage_gb'); }); updateCard(); },
+  lcSize(v) { const n = Math.floor(+v); D.f.storage_gb = v.trim() && n > 0 ? n : null; syncType(); sheetY(() => { $('lcr_storage_gb').innerHTML = chipRow('storage_gb'); }); updateCard(); },
   lcSet(k, v) { D.f[k] = v; updateCard(); },
   lmBrand(v) {
     const b = D.m.brands, i = b.indexOf(v); if (i >= 0) b.splice(i, 1); else b.push(v);
@@ -289,7 +296,7 @@ export const actions = {
     const it = D.items[i];
     D.edit = i; D.open = true; D.more = {};
     if (it.is_mixed) { D.mode = 'mixed'; D.m = { qty: it.qty, cost: it.cost ?? '', brands: [...(it.brands || [])] }; }
-    else { D.mode = 'known'; D.f = { ...blankForm(), ...it.specs, storage_type: it.specs.storage_type || 'SSD', qty: it.qty, cost: it.cost ?? '' }; }
+    else { D.mode = 'known'; D.f = { ...blankForm(), ...it.specs, storage_type: it.specs.storage_gb === 0 ? null : it.specs.storage_type || 'SSD', qty: it.qty, cost: it.cost ?? '' }; }
     renderAll(); $('lotcard')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   },
   lcDel(i) {
@@ -326,7 +333,7 @@ export const actions = {
       dropDraft(lot); showLot(r.lot_id); closeModal(); D = null; await load();
       toast(lot ? `${plural(r.qty, 'laptop')} added to lot ${r.prefix}` : `Lot ${r.prefix} created with ${plural(r.qty, 'sticker')}`, 'ok');
       if (A.view() !== 'stock') A.go('stock');
-      if (await confirmBox('Print the stickers now?', `${plural(r.qty, 'QR sticker')} for lot ${r.prefix}, 4 per row on A4 gum paper.`, 'Print')) printStickers(r.codes);
+      if (await confirmBox('Print the stickers now?', `${plural(r.qty, 'QR label')} for lot ${r.prefix}, 21 per A4 sticker sheet.`, 'Print')) openLabels(r.codes);
     });
   }
 };

@@ -17,9 +17,10 @@ import * as service from './views/service.js';
 import * as more from './views/more.js';
 import * as reports from './views/reports.js';
 import * as backup from './views/backup.js';
+import * as labels from './ui/labels.js';
 
 const { $, esc } = dom;
-const mods = [home, stock, addlot, accessories, scan, laptop, people, service, more, reports, backup];
+const mods = [home, stock, addlot, accessories, scan, laptop, people, service, more, reports, backup, labels];
 const VIEWS = Object.assign({}, ...mods.map(m => m.views || {}));
 
 const TITLES = { home: 'Home', scan: 'Scan sticker', stock: 'Stock', sales: 'Customers', more: 'More', suppliers: 'Suppliers',

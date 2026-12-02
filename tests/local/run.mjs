@@ -560,6 +560,25 @@ ok(/was deleted/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addL.lot_
 for (const [f, a] of [['public.add_to_lot', 'uuid, jsonb, uuid'], ['private.add_lot_lines', 'uuid, jsonb, date']])
   ok(!(await one(`select has_function_privilege('anon', '${f}(${a})', 'execute') h`)).h, `the public key cannot run ${f}`);
 
+console.log('\nRAM and storage "Not available" (0)');
+const naL = await rpc(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 2, p_bought_on: today,
+  p_lines: [{ brand: 'Dell', processor: 'i5', gen: 8, ram_gb: 0, storage_gb: 0, qty: 1 }] });
+const naLap = await lap(naL.codes[0]);
+eq(naLap.shorthand, 'Dell i5 8th NA/NA', 'RAM and storage not available: "Dell i5 8th NA/NA"');
+ok(/storage_na_check/.test((await rpcErr(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 3, p_bought_on: today,
+  p_lines: [{ brand: 'HP', processor: 'i3', storage_type: 'HDD', storage_gb: 0, qty: 1 }] }))?.message || ''), 'storage not available cannot also be SSD or HDD');
+ok(await rpcErr(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 3, p_bought_on: today, p_lines: [{ brand: 'HP', processor: 'i3', ram_gb: 5, qty: 1 }] }), 'RAM sizes are still checked');
+ok(await rpcErr(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 3, p_bought_on: today, p_lines: [{ brand: 'HP', processor: 'i3', storage_gb: 8, qty: 1 }] }), 'storage sizes are still checked');
+await as(U.admin, `update public.laptops set ram_gb = 8, storage_type = 'SSD', storage_gb = 256 where id = $1`, [naLap.id]);
+eq((await lap(naL.codes[0])).shorthand, 'Dell i5 8th 8/256', 'specs can be changed from NA to sizes');
+await as(U.admin, `update public.laptops set ram_gb = 0, storage_type = null, storage_gb = 0 where id = $1`, [naLap.id]);
+const naX = (await rpc(U.admin, 'export_sheets', {})).sheets.find(s => s.name === 'Laptops');
+const naCol = n => naX.cols.findIndex(c => c.h === n), naRow = naX.rows.find(r => r[0] === naL.codes[0]);
+ok(naRow[naCol('RAM')] === 'NA' && naRow[naCol('Storage')] === 'NA', 'Excel export shows NA, not 0', JSON.stringify(naRow?.slice(0, 9)));
+ok(!naX.rows.some(r => /^0 GB/.test(r[naCol('RAM')] || '') || /^0 GB/.test(r[naCol('Storage')] || '')), 'export never shows "0 GB"');
+const naL1 = naX.rows.find(r => r[0] === lot1.codes[0]);
+ok(naL1[naCol('RAM')] === '8 GB' && naL1[naCol('Storage')] === '256 GB SSD', 'export shows other sizes as "8 GB" and "256 GB SSD"', JSON.stringify(naL1.slice(0, 9)));
+
 console.log('\nDelete, Recently deleted and Restore');
 const delDsup = await rpc(U.admin, 'add_supplier', { p_name: 'Delete Test Traders' });
 const delDlot = await rpc(U.admin, 'create_lot', { p_supplier_id: delDsup.id, p_lot_no: 1, p_bought_on: today,
@@ -763,6 +782,8 @@ ok(await rpcErr(U.coadmin, 'restore_backup', { p_data: backup, p_confirm: 'RESTO
 await rpc(U.admin, 'restore_backup', { p_data: backup, p_confirm: 'RESTORE' });
 eq(JSON.stringify(await counts()), JSON.stringify(before), 'restore brings back the same laptops, sales, payments, service jobs and repairs');
 eq((await rpc(U.admin, 'get_laptop', { p_code: L7.code })).sale.profit, 8150, 'profit after restore is still ₹8,150');
+const naBack = await lap(naL.codes[0]);
+ok(naBack.ram_gb === 0 && naBack.storage_gb === 0 && naBack.storage_type === null && naBack.shorthand === 'Dell i5 8th NA/NA', 'RAM and storage "Not available" survive a backup and restore', JSON.stringify([naBack.ram_gb, naBack.storage_gb, naBack.shorthand]));
 ok((await rpc(U.admin, 'recently_deleted')).some(x => x.label === 'Supplier ' + delEsup.code + ', Empty Supplier'), 'Recently deleted survives a backup and restore');
 ok(!(await rpc(U.admin, 'get_snapshot')).suppliers.some(x => x.id === delEsup.id), 'deleted items stay hidden after a restore');
 ok(await rpcErr(U.admin, 'import_backup', { p_data: { suppliers: [], laptops: [] } }), 'old-app import refuses a database that has data');
@@ -862,6 +883,8 @@ console.log('\nExports: Excel, CSV, SQL');
   ok(exD.sheets.find(s => s.name === 'Laptops').cols.some(c => c.h === 'Deleted on') && !ex.sheets.find(s => s.name === 'Laptops').cols.some(c => c.h === 'Deleted on'), 'include deleted items: off by default, adds them when on');
 
   // SQL dump restores into an empty database after the setup file
+  const naCode = (await as(U.admin, `update public.laptops set ram_gb = 0, storage_type = null, storage_gb = 0
+    where id = (select id from public.laptops where deleted_at is null order by code limit 1) returning code`)).rows[0].code;
   const dump = await rpc(U.admin, 'export_dump');
   const sql = await buildSql(dump, { by: 'Ayan' });
   ok(/^-- First Choice Laptops/.test(sql) && /\nbegin;/.test(sql) && /\ncommit;/.test(sql) && /App version: fcl-v\d+/.test(sql) && !/password|pin_hash|service_role/i.test(sql), 'SQL: header (date, version, counts), BEGIN/COMMIT, no secrets');
@@ -879,6 +902,8 @@ console.log('\nExports: Excel, CSV, SQL');
   const srcLap = +(await one(`select count(*) n from public.laptops`)).n, dstLap = +(await db2.query(`select count(*) n from public.laptops`)).rows[0].n;
   const srcDue = (await one(`select coalesce(sum(price), 0) s from public.sales where status = 'active'`)).s, dstDue = (await db2.query(`select coalesce(sum(price), 0) s from public.sales where status = 'active'`)).rows[0].s;
   ok(srcLap === dstLap && String(srcDue) === String(dstDue), 'same laptops and sales totals after loading');
+  const naDump = (await db2.query(`select ram_gb, storage_gb, storage_type, shorthand from public.laptops where code = $1`, [naCode])).rows[0];
+  ok(naDump?.ram_gb === 0 && naDump.storage_gb === 0 && naDump.storage_type === null && /(^| )NA\/NA$/.test(naDump.shorthand), 'RAM and storage "Not available" survive the SQL file', JSON.stringify(naDump));
   ok(await db2.exec(sql).then(() => false, e => /already has laptops/.test(e.message)), 'the SQL file refuses a database that has data');
   await db2.close();
 }
