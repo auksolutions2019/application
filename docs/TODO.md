@@ -4,19 +4,10 @@
 
 ## Pending
 
-### 1. Make the PIN lock fix live (you, in this order)
-The code is pushed, but it only works after both steps, **in this order**:
-1. **Back up** (More → Backup and import → Export), then run **setup_part1.sql to setup_part4.sql** in the
-   Supabase SQL Editor (each in a new query, in order). It adds `pin_try`, the new try counter.
-2. **Then** redeploy 3 Edge Functions with the dealer's account: **auth-login, change-pin, admin-users**
-   (Edge Functions → open each → Code → paste `supabase/functions/<name>/index.ts` → Deploy; Verify JWT stays off).
-   - Deploying before step 1 stops logins ("Could not check the PIN") until the SQL is run.
-3. Tell Claude "check the PIN fix": the login and the 5-try lock still work, on both addresses.
-
-### 2. Old 4-per-row stickers (you decide)
+### 1. Old 4-per-row stickers (you decide)
 - The 21-label sheet is tested (you said). Say "remove old stickers" and Claude removes the old option.
 
-### 3. Ideas, not built yet (ask Claude when wanted)
+### 2. Ideas, not built yet (ask Claude when wanted)
 - A "Reverse payment" button for a single payment (today only Undo sale and Return reverse payments).
 - Phone notifications while the app is fully closed (needs a push server).
 - Lot expenses in the co-admin's export (left out on purpose).
@@ -27,9 +18,13 @@ The code is pushed, but it only works after both steps, **in this order**:
 
 ## Done
 
-### Fixed in the code on 3 Dec (live after Pending 1)
+### PIN lock fix: live on 3 Dec (checked)
 - **PIN lock:** each try is counted before the PIN is checked, in one database step (`pin_try`), so guesses sent at
   the same time stop at 5. Only the Edge Functions (service key) can run it.
+  - Checked live: 7 wrong tries sent at the same moment got "3, 2, 1 tries left", then locked; the public key
+    cannot run `pin_try`. auth-login, change-pin and admin-users are redeployed and answer on both addresses.
+  - Lesson: run the setup parts **before** redeploying functions that need them (they briefly went live first and
+    new logins failed until part 4 was run).
 - **Users screen:** "role changed" and "user turned off" are shown only when the save worked.
 - A saved test for the two-address APP_ORIGIN setting; README says to add a new domain to the list, not replace it.
 
