@@ -1,21 +1,12 @@
-// Printing: the old QR stickers (A4 gum paper, 4 per row; the 21-label sheet is in labels.js), the bill (the dealer's invoice design, A4 only) and the report PDF.
+// Printing: the sticker name (the QR labels themselves are in labels.js), the bill (the dealer's invoice design, A4 only) and the report PDF.
 // Bill: colour for the PDF that is saved / sent on WhatsApp, black and white for printing (Settings: "Print in black and white").
 import { $, esc, rs, addMonths, todayIN } from './dom.js';
 import { toast } from './feedback.js';
 import { lapName } from './specs.js';
-import { cachedLaptop } from '../api/store.js';
 import { rupeesInWords } from './words.js';
 
 // "FCL-Latitude 5490"; the brand while the model is not entered ("FCL-Dell"); just "FCL" when neither is known
 export const stickerName = l => ['FCL', (l?.model || '').trim() || (l?.brand === 'Other' ? l.brand_other : l?.brand)].filter(Boolean).join('-');
-
-export function printStickers(codes) {
-  if (typeof QRCode === 'undefined') return toast('The QR maker did not load. Reload the app and try again.');
-  const pa = $('printArea');
-  pa.innerHTML = '<div class="stickers">' + codes.map((c, i) => `<div class="stk"><div class="q" id="qr${i}"></div><div class="c">${esc(c)}</div><div class="n">${esc(stickerName(cachedLaptop(c)))}</div></div>`).join('') + '</div>';
-  codes.forEach((c, i) => new QRCode($('qr' + i), { text: c, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M }));
-  setTimeout(() => window.print(), 700);
-}
 
 export const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('-') : '';
 // ₹8,300.00 as on the bill

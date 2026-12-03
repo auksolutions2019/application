@@ -4,7 +4,7 @@
 import { $, esc } from './dom.js';
 import { toast } from './feedback.js';
 import { cachedLaptop } from '../api/store.js';
-import { stickerName, printStickers } from './print.js';
+import { stickerName } from './print.js';
 
 // Sheet measurements in mm. Change these after measuring the real sticker sheet.
 export const LABEL_SHEET = {
@@ -74,7 +74,7 @@ export function openLabels(list) {
     </div>
     <p class="muted" style="margin-top:6px">Start from label: labels 1, 2, 3 run across the first row. Move right / down: use minus numbers to move left / up. This phone remembers them.</p>
     <label class="tog"><input type="checkbox" id="lbltest" onchange="A.lblSet('test',this.checked)">Test print: borders only, on plain paper, to hold against the sticker sheet</label>
-    <div class="row" style="margin-top:14px"><button onclick="A.lblPrint()">Print</button><button class="ghost" onclick="A.lblOld()">Old stickers (4 per row)</button></div>
+    <button style="width:100%;margin-top:14px" onclick="A.lblPrint()">Print</button>
     <p class="muted" id="lblsum" style="margin-top:10px"></p>
     <div class="lblprev" id="lblprev"></div>
   </div>`;
@@ -104,6 +104,5 @@ export const actions = {
     document.head.appendChild(st);
     addEventListener('afterprint', () => st.remove(), { once: true });
     setTimeout(() => window.print(), 300);
-  },
-  lblOld() { const c = codes; actions.lblClose(); printStickers(c); }
+  }
 };

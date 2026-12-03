@@ -236,11 +236,6 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .bw{margin-top:6mm;border:1.5px solid #0F9D6B;border-radius:3mm;padding:4mm;font-size:9.5pt;display:grid;gap:2mm}.bw b{font-size:11pt}
 .bsig{display:flex;justify-content:space-between;margin-top:18mm;font-size:9.5pt}.bsig div{border-top:1px solid #111;padding-top:2mm;width:60mm;text-align:center}
 #printArea{display:none}
-.stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:2mm}
-.stk{border:1px dashed #999;padding:2mm;text-align:center;break-inside:avoid;height:40mm;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.stk .q img,.stk .q canvas{width:26mm!important;height:26mm!important}
-.stk .c{font-family:monospace;font-weight:700;font-size:10.5pt;margin-top:1mm;color:#000;letter-spacing:.3px}
-.stk .n{font-size:6.5pt;color:#1e6fe8;font-weight:700;letter-spacing:.5px}
 /* QR labels: 21 per A4 sheet (sizes in ui/labels.js) */
 .lsheet{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;break-after:page}
 .lsheet:last-child{break-after:auto}

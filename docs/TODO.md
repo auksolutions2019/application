@@ -4,10 +4,7 @@
 
 ## Pending
 
-### 1. Old 4-per-row stickers (you decide)
-- The 21-label sheet is tested (you said). Say "remove old stickers" and Claude removes the old option.
-
-### 2. Ideas, not built yet (ask Claude when wanted)
+### 1. Ideas, not built yet (ask Claude when wanted)
 - A "Reverse payment" button for a single payment (today only Undo sale and Return reverse payments).
 - Phone notifications while the app is fully closed (needs a push server).
 - Lot expenses in the co-admin's export (left out on purpose).
@@ -43,7 +40,7 @@
   - Lots: **Add laptops** to a lot later (next sticker numbers), 🗑 delete one laptop from the lot list (admin).
   - Add a new lot: kept on the phone after every tap, **Save and finish later**, **Clear all**.
   - **Print labels**: 21 per A4 sticker sheet, with start position, Move right/down and Test print.
-    Sheet sizes are in LABEL_SHEET in ui/labels.js.
+    Sheet sizes are in LABEL_SHEET in ui/labels.js. The old 4-per-row stickers were removed on 3 Dec (fcl-v13).
   - Label name **FCL-model** (FCL-brand when no model, just FCL when neither).
   - RAM and storage **Not available**: shown as NA everywhere. Excel import "8/n" still means "not entered".
 - Earlier: sign-ups off, all 5 Edge Functions with Verify JWT off, APP_ORIGIN with both addresses, app Settings
