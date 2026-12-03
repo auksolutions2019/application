@@ -41,17 +41,13 @@ serveWithCors(async (req) => {
   if (!/^[6-9]\d{9}$/.test(mobile) || !/^\d{6}$/.test(pin)) return json(400, { error: 'bad', message: 'Enter your 10-digit mobile number and 6-digit PIN' });
 
   const now = new Date();
-  const { data: att } = await admin.from('login_attempts').select('failed_count, locked_until').eq('mobile', mobile).maybeSingle();
-  if (att?.locked_until && new Date(att.locked_until) > now) {
-    return json(423, { error: 'locked', locked_until: att.locked_until, message: 'Too many wrong PINs.' });
-  }
-  const fail = async () => {
-    const n = (att?.failed_count || 0) + 1;
-    const locked = n >= MAX_TRIES ? new Date(Date.now() + LOCK_MIN * 60e3).toISOString() : null;
-    await admin.from('login_attempts').upsert({ mobile, failed_count: locked ? 0 : n, locked_until: locked, updated_at: now.toISOString() });
-    if (locked) return json(423, { error: 'locked', locked_until: locked, message: 'Too many wrong PINs.' });
-    return json(401, { error: 'wrong', tries_left: MAX_TRIES - n, message: 'Wrong mobile number or PIN' });
-  };
+  // The try is counted before the PIN is checked (public.pin_try), so guesses sent together cannot pass the limit
+  const { data: t, error: te } = await admin.rpc('pin_try', { p_mobile: mobile, p_max: MAX_TRIES, p_lock_min: LOCK_MIN });
+  if (te || !t) return json(500, { error: 'server', message: 'Could not check the PIN. Try again.' });
+  if (t.locked) return json(423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' });
+  const fail = async () => t.tries_left <= 0
+    ? json(423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' })
+    : json(401, { error: 'wrong', tries_left: t.tries_left, message: 'Wrong mobile number or PIN' });
 
   // Same answer for an unknown mobile, a turned-off user and a wrong PIN
   const { data: prof } = await admin.from('profiles').select('id, name, role, active').eq('mobile', mobile).maybeSingle();

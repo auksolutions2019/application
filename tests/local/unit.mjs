@@ -51,6 +51,22 @@ eq(publicIdOf('https://res.cloudinary.com/fcl/image/upload/v1/x.jpg', ''), null,
 const want = createHash('sha1').update('invalidate=true&public_id=fcl/abc&timestamp=1731300000' + 'SECRET').digest('hex');
 eq(await signParams({ timestamp: '1731300000', public_id: 'fcl/abc', invalidate: 'true' }, 'SECRET'), want, 'signature: parameters sorted by name, then the secret, SHA-1');
 
+console.log('Edge Functions: APP_ORIGIN, one site address or several separated by commas');
+const PAGES = 'https://first-choice-laptops.pages.dev', APP = 'https://app.firstchoicelaptops.com';
+for (const f of ['auth-login', 'change-pin', 'admin-users', 'photo-delete']) {
+  const s = readFileSync(new URL(f + '/index.ts', fnDir), 'utf8'), a = s.indexOf('const ORIGINS'), b = s.indexOf('\n});', a) + 4;
+  const allowed = async (env, origin) => {
+    let served; const Deno = { env: { get: () => env }, serve: h => { served = h; } };
+    new Function('Deno', stripTypeScriptTypes(s.slice(a, b)) + '\nserveWithCors(async () => new Response("x", { status: 401 }));')(Deno);
+    const r = await served(new Request('https://x/f', { method: 'POST', headers: { Origin: origin } }));
+    return r.status === 401 && r.headers.get('access-control-allow-origin');
+  };
+  eq(await allowed(`${PAGES},${APP}`, APP), APP, `${f}: the second address is allowed`);
+  eq(await allowed(`${PAGES}, ${APP}/`, APP), APP, `${f}: spaces and a / at the end are fine`);
+  eq(await allowed(`${PAGES},${APP}`, 'https://evil.example'), PAGES, `${f}: another site gets the first address (the browser blocks it)`);
+  eq(await allowed('', 'https://any.example'), '*', `${f}: empty APP_ORIGIN allows any site`);
+}
+
 console.log('Edge Functions are valid code');
 for (const f of readdirSync(fnDir).filter(d => !d.includes('.'))) {
   writeFileSync(join(tmp, f + '.mjs'), stripTypeScriptTypes(readFileSync(new URL(f + '/index.ts', fnDir), 'utf8')));

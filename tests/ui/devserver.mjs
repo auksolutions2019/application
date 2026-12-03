@@ -68,13 +68,11 @@ export async function startDevServer({ port = 8787, quiet = false } = {}) {
   // Edge Function stand-ins (same rules as supabase/functions/*)
   async function authLogin(body) {
     const mobile = String(body.mobile || '').replace(/\D/g, '').slice(-10), pin = String(body.pin || '');
-    const att = (await db.query(`select * from public.login_attempts where mobile = $1`, [mobile])).rows[0];
-    if (att?.locked_until && new Date(att.locked_until) > new Date()) return [423, { error: 'locked', locked_until: att.locked_until, message: 'Too many wrong PINs.' }];
+    const t = (await db.query(`select public.pin_try($1, 5, 15) r`, [mobile])).rows[0].r;
+    if (t.locked) return [423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' }];
     const prof = (await db.query(`select * from public.profiles where mobile = $1`, [mobile])).rows[0];
     if (!prof || !prof.active || pins.get(prof.id) !== pin) {
-      const n = (att?.failed_count || 0) + 1, locked = n >= 5 ? new Date(Date.now() + 15 * 60e3).toISOString() : null;
-      await db.query(`insert into public.login_attempts (mobile, failed_count, locked_until) values ($1, $2, $3) on conflict (mobile) do update set failed_count = $2, locked_until = $3`, [mobile, locked ? 0 : n, locked]);
-      return locked ? [423, { error: 'locked', locked_until: locked, message: 'Too many wrong PINs.' }] : [401, { error: 'wrong', tries_left: 5 - n, message: 'Wrong mobile number or PIN' }];
+      return t.tries_left <= 0 ? [423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' }] : [401, { error: 'wrong', tries_left: t.tries_left, message: 'Wrong mobile number or PIN' }];
     }
     const sid = randomUUID();
     await db.query(`insert into public.app_sessions (session_id, user_id) values ($1, $2)`, [sid, prof.id]);

@@ -560,6 +560,20 @@ ok(/was deleted/.test((await rpcErr(U.admin, 'add_to_lot', { p_lot_id: addL.lot_
 for (const [f, a] of [['public.add_to_lot', 'uuid, jsonb, uuid'], ['private.add_lot_lines', 'uuid, jsonb, date']])
   ok(!(await one(`select has_function_privilege('anon', '${f}(${a})', 'execute') h`)).h, `the public key cannot run ${f}`);
 
+console.log('\nPIN lock: each try is counted before the PIN is checked');
+const pinTry = async m => { await db.exec('set role service_role'); try { return (await db.query(`select public.pin_try($1, 5, 15) r`, [m])).rows[0].r; } finally { await db.exec('reset role'); } };
+const pinM = '9811100099', pinT = [];
+for (let i = 0; i < 6; i++) pinT.push(await pinTry(pinM));
+eq(pinT.slice(0, 4).map(x => x.tries_left).join(), '4,3,2,1', 'tries 1 to 4: tries left 4, 3, 2, 1');
+ok(pinT[4].locked === false && pinT[4].tries_left === 0 && !!pinT[4].locked_until, 'try 5 may still be checked, and sets the lock at once');
+ok(pinT[5].locked === true, 'try 6 is refused without checking the PIN (so guesses sent together stop at 5)');
+await db.query(`update public.login_attempts set locked_until = now() - interval '1 minute' where mobile = $1`, [pinM]);
+eq((await pinTry(pinM)).tries_left, 4, 'after the 15 minutes the count starts again');
+await db.query(`delete from public.login_attempts where mobile = $1`, [pinM]);
+eq((await pinTry(pinM)).tries_left, 4, 'a right PIN clears the count (the Edge Function deletes the row)');
+for (const r of ['anon', 'authenticated'])
+  ok(!(await one(`select has_function_privilege('${r}', 'public.pin_try(text, int, int)', 'execute') h`)).h, `${r} cannot run pin_try (nobody can lock someone else out)`);
+
 console.log('\nRAM and storage "Not available" (0)');
 const naL = await rpc(U.admin, 'create_lot', { p_supplier_id: addSup.id, p_lot_no: 2, p_bought_on: today,
   p_lines: [{ brand: 'Dell', processor: 'i5', gen: 8, ram_gb: 0, storage_gb: 0, qty: 1 }] });

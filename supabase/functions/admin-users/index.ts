@@ -91,7 +91,8 @@ serveWithCors(async (req) => {
       if (!t) return json(404, { error: 'missing', message: 'User not found' });
       if (!ROLES[role]) return json(400, { error: 'bad', message: 'Choose a role' });
       if (t.role === 'admin' && role !== 'admin' && t.active && await activeAdmins() <= 1) return json(400, { error: 'last_admin', message: 'This is the only admin. Make someone else admin first.' });
-      await admin.from('profiles').update({ role }).eq('id', t.id);
+      const { error: re } = await admin.from('profiles').update({ role }).eq('id', t.id);
+      if (re) return json(500, { error: 'server', message: 'Could not change the role. Try again.' });
       await log(`Changed the role of ${t.name} to ${ROLES[role]}`);
       return json(200, { ok: true });
     }
@@ -111,8 +112,10 @@ serveWithCors(async (req) => {
       if (!t) return json(404, { error: 'missing', message: 'User not found' });
       if (t.id === me.id && !on) return json(400, { error: 'self', message: 'You cannot turn yourself off' });
       if (!on && t.role === 'admin' && t.active && await activeAdmins() <= 1) return json(400, { error: 'last_admin', message: 'This is the only admin.' });
-      await admin.from('profiles').update({ active: on }).eq('id', t.id);
-      await admin.auth.admin.updateUserById(t.id, { ban_duration: on ? 'none' : '876000h' });
+      const { error: ae } = await admin.from('profiles').update({ active: on }).eq('id', t.id);
+      if (ae) return json(500, { error: 'server', message: `Could not turn the user ${on ? 'on' : 'off'}. Try again.` });
+      const { error: be } = await admin.auth.admin.updateUserById(t.id, { ban_duration: on ? 'none' : '876000h' });
+      if (be) return json(500, { error: 'server', message: `Could not turn the user ${on ? 'on' : 'off'} fully. Try again.` });
       if (!on) await admin.from('app_sessions').delete().eq('user_id', t.id);              // stops working at once
       await log(on ? `Turned on user ${t.name}` : `Turned off user ${t.name}`);
       return json(200, { ok: true });

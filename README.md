@@ -176,12 +176,12 @@ Cloudflare Pages publishes the app straight from the private GitHub repo, on eve
    - **Environment variables:** none
 6. Click **Save and Deploy**. After about a minute it shows **Success** and the site address.
 7. Open the address on each phone, log in, and use **Add to Home screen** (Android: Chrome menu ⋮ → Add to Home screen / Install app).
-8. Go back to step 5 of this README and set `APP_ORIGIN` to this exact address, with no slash at the end, for example `https://first-choice-laptops.pages.dev`.
+8. Go back to step 5 of this README and set `APP_ORIGIN` to this exact address, with no slash at the end, for example `https://first-choice-laptops.pages.dev`. With an own domain too, list both, separated by a comma (see Optional below).
 
 From now on, every `git push` to `main` updates the site by itself in about a minute. Cloudflare's **Deployments** list shows each one and can roll back to an earlier one.
 
 **Optional:**
-- **Own domain:** in the Pages project, **Custom domains → Set up a custom domain**, for example `stock.firstchoicelaptops.in`. If you add one, set `APP_ORIGIN` to it.
+- **Own domain:** in the Pages project, **Custom domains → Set up a custom domain**, for example `stock.firstchoicelaptops.in`. If you add one, **add** it to `APP_ORIGIN` with a comma (step 5), e.g. `https://first-choice-laptops.pages.dev,https://app.firstchoicelaptops.com`. Do not replace the old address, or phones still using it cannot log in.
 - **Preview sites:** pushes to other branches get their own preview address. They use the same Supabase project, so test there with care, or turn them off under **Settings → Builds → Branch control**.
 
 The live camera scanner needs https, which Cloudflare Pages gives.

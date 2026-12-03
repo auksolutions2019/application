@@ -57,19 +57,18 @@ serveWithCors(async (req) => {
   if (weak(newPin)) return json(400, { error: 'bad', message: 'Choose a new 6-digit PIN that is not easy to guess' });
   if (oldPin === newPin) return json(400, { error: 'bad', message: 'The new PIN is the same as the old one' });
 
-  const mobile = me.prof.mobile, now = new Date();
-  const { data: att } = await admin.from('login_attempts').select('failed_count, locked_until').eq('mobile', mobile).maybeSingle();
-  if (att?.locked_until && new Date(att.locked_until) > now) return json(423, { error: 'locked', locked_until: att.locked_until, message: 'Too many wrong PINs.' });
+  const mobile = me.prof.mobile;
+  // Same counter as the login, counted before the PIN is checked (public.pin_try)
+  const { data: t, error: te } = await admin.rpc('pin_try', { p_mobile: mobile, p_max: MAX_TRIES, p_lock_min: LOCK_MIN });
+  if (te || !t) return json(500, { error: 'server', message: 'Could not check the PIN. Try again.' });
+  if (t.locked) return json(423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' });
 
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '';
   const pub = createClient(URL_, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: s, error } = await pub.auth.signInWithPassword({ email: me.user.email!, password: oldPin });
   if (error || !s?.session) {
-    const n = (att?.failed_count || 0) + 1;
-    const locked = n >= MAX_TRIES ? new Date(Date.now() + LOCK_MIN * 60e3).toISOString() : null;
-    await admin.from('login_attempts').upsert({ mobile, failed_count: locked ? 0 : n, locked_until: locked, updated_at: now.toISOString() });
-    if (locked) return json(423, { error: 'locked', locked_until: locked, message: 'Too many wrong PINs.' });
-    return json(401, { error: 'wrong', tries_left: MAX_TRIES - n, message: 'The current PIN is wrong' });
+    if (t.tries_left <= 0) return json(423, { error: 'locked', locked_until: t.locked_until, message: 'Too many wrong PINs.' });
+    return json(401, { error: 'wrong', tries_left: t.tries_left, message: 'The current PIN is wrong' });
   }
   await admin.auth.admin.signOut(s.session.access_token, 'local').catch(() => {});   // the check made a session; end it
   const { error: ue } = await admin.auth.admin.updateUserById(me.prof.id, { password: newPin });
