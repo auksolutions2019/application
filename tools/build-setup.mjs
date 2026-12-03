@@ -1,6 +1,6 @@
 // Builds supabase/setup_all.sql: every migration in order, in one file that is safe to run twice,
 // ending with a check of how many tables exist and how many have Row Level Security on.
-// Also writes setup_part1.sql, setup_part2.sql and setup_part3.sql: the same SQL in parts, for when the
+// Also writes setup_part1.sql to setup_part4.sql: the same SQL in parts, for when the
 // Supabase SQL Editor refuses one big query.
 // Usage: node tools/build-setup.mjs
 import { readFileSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -33,15 +33,15 @@ const out = `-- ================================================================
 -- Paste the whole file into the Supabase SQL Editor on a new project and click Run.
 -- It is safe to run again: every step checks first.
 -- The last result shows how many tables were made and how many have access rules on.
--- If the SQL Editor says the query is too big, run setup_part1.sql, setup_part2.sql and setup_part3.sql instead.
+-- If the SQL Editor says the query is too big, run setup_part1.sql to setup_part4.sql instead.
 -- =====================================================================
 
 ${body}${check}`;
 writeFileSync(join(root, 'supabase', 'setup_all.sql'), out);
 
 // The same SQL in parts, for when the SQL Editor refuses one big query. Each split is at a statement
-// boundary: inside 0004_rpc.sql (between two functions) and at the start of 0007_backup_import.sql.
-const SPLITS = [NL + 'create or replace function public.add_sale_payment(', NL + '-- ---------------------------------------------------------------------' + NL + '-- 0007_backup_import.sql'];
+// boundary: inside 0004_rpc.sql (between two functions), and at the start of 0007_backup_import.sql and 0008c_accessories_rpc.sql.
+const SPLITS = [NL + 'create or replace function public.add_sale_payment(', NL + '-- ---------------------------------------------------------------------' + NL + '-- 0007_backup_import.sql', NL + '-- ---------------------------------------------------------------------' + NL + '-- 0008c_accessories_rpc.sql'];
 const cuts = SPLITS.map(m => { const i = body.indexOf(m); if (i < 0 || body.indexOf(m, i + 1) >= 0) throw new Error('split point not found exactly once: ' + m.trim().slice(0, 50)); return i + 1; });
 const N = cuts.length + 1, bounds = [0, ...cuts, body.length];
 const head = (n, extra) => `-- =====================================================================

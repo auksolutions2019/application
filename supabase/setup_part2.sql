@@ -1,5 +1,5 @@
 -- =====================================================================
--- First Choice Laptops, Stock Manager: database setup, PART 2 OF 3
+-- First Choice Laptops, Stock Manager: database setup, PART 2 OF 4
 -- Generated from supabase/migrations by tools/build-setup.mjs. Do not edit by hand.
 -- The same SQL as setup_all.sql, split because the SQL Editor may refuse one big query.
 -- Run the parts in order (1, 2, 3), each in a new query. All are safe to run again.

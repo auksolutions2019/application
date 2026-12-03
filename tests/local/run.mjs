@@ -27,7 +27,7 @@ await db.exec(readFileSync(join(here, 'supabase_stub.sql'), 'utf8'));
 const upIdx = process.argv.indexOf('--upgrade-from');
 if (upIdx > 0) { await db.exec(readFileSync(process.argv[upIdx + 1], 'utf8')); console.log('loaded the older setup first:', process.argv[upIdx + 1]); }
 // --setup: load the single supabase/setup_all.sql (twice, to prove it is safe to re-run); otherwise each migration.
-// --parts: load setup_part1.sql, 2, 3 in order (twice), the split version of the same file.
+// --parts: load setup_part1.sql, 2, 3, 4 in order (twice), the split version of the same file.
 const useParts = process.argv.includes('--parts');
 const useSetup = useParts || process.argv.includes('--setup');
 const partFiles = readdirSync(join(migDir, '..')).filter(f => /^setup_part\d+\.sql$/.test(f)).sort();
